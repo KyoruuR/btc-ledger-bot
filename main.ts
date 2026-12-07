@@ -108,6 +108,7 @@ function decide(line: string): object {
   s.ef = s.ef === null ? closeN : s.ef + kf * (closeN - s.ef);
   s.es = s.es === null ? closeN : s.es + ks * (closeN - s.es);
   s.closes.push(closeN);
+  if (s.closes.length > 96) s.closes.splice(0, s.closes.length - 96); // only the RET_LEN lookback is ever read; keep memory bounded
   if (s.cool > 0) s.cool -= 1;
 
   // Portfolio drawdown guard.
