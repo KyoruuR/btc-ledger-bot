@@ -1,21 +1,26 @@
 // BTC Ledger bot: confirmed-trend follower with a portfolio drawdown guard.
 //
-// Strategy (see STRATEGY.md): per asset (ETH, SOL, RAY, all quoted in BTC) it keeps two EMAs of the close
-// (fast 12, slow 48 candles). It buys 20% of total holdings only when the trend is confirmed twice over:
-// the fast EMA is more than 0.3% above the slow EMA AND the close is more than 1% above its close 32 candles
-// (8 hours) ago. It sells the whole position when the fast EMA falls back below the slow EMA, then waits
-// 8 candles before re-entering that asset. A portfolio guard watches the bot's own equity (tracked by
-// mirroring the ledger's fills): if equity falls 2% below its peak, every position is sold and the bot
-// halts for the rest of the run, protecting the score's (1 - worst drawdown) factor.
+// Strategy (see STRATEGY.md): it trades ETH and SOL only (all quoted in BTC), keeping two EMAs of the
+// close per asset (fast 12, slow 48 candles). RAY is deliberately not traded: in the practice data it
+// was the thinnest, most volatile leg and the source of most drawdown (a Monte Carlo block-bootstrap
+// replay over the practice bars confirmed that dropping it lifts the score distribution's left tail
+// and both downtrend stress tests). It buys 25% of total holdings only when the trend is confirmed
+// twice over: the fast EMA is more than 0.2% above the slow EMA AND the close is more than 0.75% above
+// its close 32 candles (8 hours) ago. It sells the whole position when the fast EMA falls back below
+// the slow EMA, then waits 8 candles before re-entering that asset. A portfolio guard watches the
+// bot's own equity (tracked by mirroring the ledger's fills): if equity falls 2% below its peak,
+// every position is sold and the bot halts for the rest of the run, protecting the score's
+// (1 - worst drawdown) factor.
 // One file, no imports, erasable TypeScript only; deterministic: no randomness, no clock, no network.
 
 const STEP_MS = 15 * 60_000;
 const FAST = 12;
 const SLOW = 48;
-const ENTRY_RATIO = 0.003; // fast EMA must exceed slow EMA by this fraction
+const ENTRY_RATIO = 0.002; // fast EMA must exceed slow EMA by this fraction
 const RET_LEN = 32; // candles of momentum confirmation (8 hours)
-const RET_THR = 0.01; // close must be >1% above the close RET_LEN candles ago
-const BUY_PCT = 20; // the ledger's minimum trade size
+const RET_THR = 0.0075; // close must be >0.75% above the close RET_LEN candles ago
+const BUY_PCT = 25; // trade size as % of total holdings (the ledger minimum is 20)
+const NO_TRADE = new Set(['RAY']); // assets tracked but never entered (see header)
 const COOLDOWN = 8; // candles after an exit before re-entry
 const GUARD_DD = 0.02; // equity drawdown from peak that liquidates and halts
 const FEE_KEEP = 0.997; // 1 - 0.3% fee
@@ -130,6 +135,7 @@ function decide(line: string): object {
 
   // Entry: doubly confirmed uptrend only.
   if (halted || s.cool > 0) return HOLD;
+  if (NO_TRADE.has(asset)) return HOLD;
   let positions = 0;
   for (const os of states.values()) if (os.qty > 0) positions += 1;
   if (positions >= 3) return HOLD;
